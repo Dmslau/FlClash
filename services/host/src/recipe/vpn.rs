@@ -57,9 +57,16 @@ const OHOS_ROUTES: usize = 1024;
 
 const IPV6_ADDRESS: &str = "fdfe:dcba:9876::1/126";
 
+/// Loon's `[IP Rewrite] 10.7.0.1 = reflect`, which the core turns round to the local stack on iOS.
+const REFLECT_ROUTE: &str = "10.7.0.1/32";
+
 /// The Core answers DNS at the address after the interface's own, which has to
 /// reach it whatever the user routes.
 pub(crate) fn tunnel(vpn: &Json, tun: &Json, mut routes: Vec<String>, os: &str) -> Json {
+    // The private-range bypass would otherwise keep the reflect address out of the tunnel.
+    if os == "ios" && !routes.iter().any(|route| route == REFLECT_ROUTE) {
+        routes.push(REFLECT_ROUTE.to_owned());
+    }
     let has_ipv6 = vpn["ipv6"] == true;
     let is_ohos = os == "ohos";
     // iOS and HarmonyOS leave what a VPN does not take to the network below it, around the VPN.

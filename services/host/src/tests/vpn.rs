@@ -296,6 +296,13 @@ fn the_tunnel_is_what_the_app_and_the_service_made_of_the_settings() {
             if expected.get("routes").is_some() {
                 expected["routes"] = written_out(&expected["routes"]).into();
             }
+            if os == "ios" {
+                if let Some(list) = expected["routes"].as_array_mut() {
+                    if !list.iter().any(|route| route == "10.7.0.1/32") {
+                        list.push("10.7.0.1/32".into());
+                    }
+                }
+            }
             let made = vpn::tunnel(&case["vpn"], &case["tun"], routes.clone(), os);
             assert_eq!(made, expected, "{} on {os}", case["name"]);
         }
@@ -343,7 +350,14 @@ async fn an_ios_or_ohos_vpn_without_ipv6_takes_it_to_refuse_it() {
             let list = addresses.as_array_mut().unwrap();
             list.push("fdfe:dcba:9876::1/126".into());
         }
-        assert_eq!(made["routes"], routes, "{os} {tun}");
+        let mut expected_routes = routes.clone();
+        if os == "ios" {
+            expected_routes
+                .as_array_mut()
+                .unwrap()
+                .push("10.7.0.1/32".into());
+        }
+        assert_eq!(made["routes"], expected_routes, "{os} {tun}");
         assert_eq!(made["addresses"], addresses, "{os} {tun}");
         assert_eq!(made["dns"], json!(["198.18.0.2"]), "{os} {tun}");
         assert_eq!(made["refuseIpv6"] == true, refuses, "{os} {tun}");
