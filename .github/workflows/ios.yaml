@@ -1,0 +1,96 @@
+name: ios-build
+run-name: ios ${{ inputs.tag || github.ref_name }}${{ inputs.env && format(' ({0})', inputs.env) || '' }}
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'APP_ENV'
+        type: choice
+        options:
+          - stable
+          - pre
+          - dev
+        default: stable
+      tag:
+        description: '可选：按 tag 命名（如 v0.9.8-pre.1），留空按 nightly 命名'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            concord
+            services/tunnel
+            plugins/bridge/rust
+          cache-directories: .dart_tool/hooks_runner
+          cache-all-crates: true
+          cache-on-failure: true
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app
+          xcodebuild -version
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Add the iPhone's Rust target
+        working-directory: concord
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+
+      - name: Fetch CA certificates
+        run: bash concord/tool/fetch_ca_bundle.sh
+
+      - name: Package iOS
+        env:
+          APP_ENV: ${{ inputs.env || 'stable' }}
+        run: |
+          args=(ios --env "$APP_ENV" -v)
+          if [ -n "${{ inputs.tag }}" ]; then
+            args+=(--tag "${{ inputs.tag }}")
+          fi
+          dart tool/package.dart "${args[@]}"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlClash-ios-loopback-${{ github.sha }}
+          path: ./dist
+          overwrite: true
